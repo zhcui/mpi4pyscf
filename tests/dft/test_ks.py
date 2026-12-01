@@ -63,6 +63,21 @@ def test_veff_branch_consistency():
                 v2 = mf.get_veff(mol, dm2, dm_last=dm1, vhf_last=v1)
                 assert abs(v2 - v2_ref).max() < 1e-7
 
+def test_veff_user_omega(get_mol):
+    # KohnShamDFT.omega is stored in mf._numint; workers must use the
+    # user-set value for their share of the grid and of K_LR.
+    mol = get_mol
+    for mpi_cls, cls in [(mpi_dft.RKS, dft.RKS), (mpi_dft.UKS, dft.UKS)]:
+        dm = cls(mol).get_init_guess()
+        mf = mpi_cls(mol)
+        mf.xc = 'camb3lyp'
+        mf.omega = .25
+        vxc = mf.get_veff(mol, dm)
+        mf0 = cls(mol, xc='camb3lyp')
+        mf0.omega = .25
+        vxc0 = mf0.get_veff(mol, dm)
+        assert abs(vxc - vxc0).max() < 1e-9
+
 
 def test_mpi_uks(get_mol):
     mol = get_mol

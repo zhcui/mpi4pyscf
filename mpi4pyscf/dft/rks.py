@@ -23,8 +23,10 @@ def get_veff(mf, mol=None, dm=None, dm_last=0, vhf_last=0, hermi=1):
     mol = mf.mol
     ni = mf._numint
 
-    if mf.nlc != '':
-        raise NotImplementedError
+    # do_nlc() also covers xc with built-in VV10 (e.g. wb97m_v), which the
+    # MPI get_veff does not evaluate.
+    if mf.do_nlc():
+        raise NotImplementedError('NLC functional')
     omega, alpha, hyb = ni.rsh_and_hybrid_coeff(mf.xc, spin=mol.spin)
 
     # Broadcast the large input arrays here.
@@ -154,6 +156,14 @@ class RKS(rks.RKS, mpi_hf.RHF):
                 'nlc': self.nlc,
                 'omega': self.omega,
                 'small_rho_cutoff': self.small_rho_cutoff, }
+
+    def unpack_(self, mf_dic):
+        # KohnShamDFT.omega is a property stored in self._numint; updating
+        # self.__dict__ would leave the workers' _numint.omega unchanged.
+        mf_dic = dict(mf_dic)
+        self._numint.omega = mf_dic.pop('omega')
+        self.__dict__.update(mf_dic)
+        return self
 
     def dump_flags(self, verbose=None):
         mpi_info = mpi.platform_info()

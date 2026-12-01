@@ -31,6 +31,11 @@ def get_jk(mol_or_mf=None, dm=None, hermi=1, with_j=True, with_k=True, omega=Non
     else:
         mf = mol_or_mf
 
+    # mf.opt is built for the full Coulomb operator; short-range ERIs
+    # (omega < 0) need their own VHFOpt, as in pyscf.scf.hf.SCF.get_jk.
+    if omega is not None and omega < 0:
+        raise NotImplementedError('short-range Coulomb (omega < 0)')
+
     # dm may be too big for mpi4py library to serialize. Broadcast dm here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
         dm = mpi.bcast_tagged_array(dm)
@@ -58,6 +63,11 @@ def get_j(mol_or_mf=None, dm=None, hermi=1, omega=None):
     else:
         mf = mol_or_mf
 
+    # mf.opt is built for the full Coulomb operator; short-range ERIs
+    # (omega < 0) need their own VHFOpt, as in pyscf.scf.hf.SCF.get_jk.
+    if omega is not None and omega < 0:
+        raise NotImplementedError('short-range Coulomb (omega < 0)')
+
     # dm may be too big for mpi4py library to serialize. Broadcast dm here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
         dm = mpi.bcast_tagged_array(dm)
@@ -82,6 +92,11 @@ def get_k(mol_or_mf=None, dm=None, hermi=1, omega=None):
         mf = hf.SCF(mol_or_mf).view(SCF)
     else:
         mf = mol_or_mf
+
+    # mf.opt is built for the full Coulomb operator; short-range ERIs
+    # (omega < 0) need their own VHFOpt, as in pyscf.scf.hf.SCF.get_jk.
+    if omega is not None and omega < 0:
+        raise NotImplementedError('short-range Coulomb (omega < 0)')
 
     # dm may be too big for mpi4py library to serialize. Broadcast dm here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
