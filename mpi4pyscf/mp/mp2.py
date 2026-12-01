@@ -62,18 +62,22 @@ def kernel(mp, mo_energy=None, mo_coeff=None, eris=None, with_t2=False,
         emp2_ss += edi*0.5 + exi
         emp2_os += edi*0.5
         if with_t2:
-            t2[i] = t2i
+            # gi[j,b,a] = (ia|jb), so t2i[j,b,a] = t_ij^ab = t_ji^ba, i.e.
+            # t2i[j,a,b] = t_ji^ab. t2 keeps PySCF's [j,i,a,b] layout with
+            # the first occupied index j distributed over ranks.
+            t2[:,i] = t2i
 
-    emp2_ss = emp2_ss.real
-    emp2_os = emp2_os.real
+    # Reduce the SS/OS components as a plain array. The pickle-based
+    # allreduce adds 0-d tag_arrays with ufuncs, which drops the tags.
+    emp2_ss, emp2_os = comm.allreduce(numpy.array([emp2_ss, emp2_os]).real)
     emp2 = lib.tag_array(emp2_ss+emp2_os, e_corr_ss=emp2_ss, e_corr_os=emp2_os)
-
-    emp2 = comm.allreduce(emp2)
-    return emp2.real, t2
+    return emp2, t2
 
 
 @mpi.register_class_without__init__
 class MP2(mp2.MP2):
+    _keys = {'mo_energy'}
+
     def __init__(self, mf, frozen=None, mo_coeff=None, mo_occ=None):
         mp2.MP2.__init__(self, mf, frozen, mo_coeff, mo_occ)
         if mo_coeff is None or mo_coeff is self._scf.mo_coeff:
@@ -112,8 +116,8 @@ class MP2(mp2.MP2):
 
         self.e_corr, self.t2 = kernel(self, mo_energy, mo_coeff,
                                       eris, with_t2, self.verbose)
-        self.e_corr_ss = getattr(self.e_corr, 'e_corr_ss', 0)
-        self.e_corr_os = getattr(self.e_corr, 'e_corr_os', 0)
+        self.e_corr_ss = self.e_corr.e_corr_ss
+        self.e_corr_os = self.e_corr.e_corr_os
         self.e_corr = float(self.e_corr)
         if rank == 0:
             self._finalize()
@@ -136,8 +140,12 @@ def _make_eris(mp, mo_coeff=None, verbose=None):
     nmo = mp.nmo
     nvir = nmo - nocc
 
-    eris = mp2._ChemistsERIs()
-    eris._common_init_(mp, mo_coeff)
+    if mo_coeff is None:
+        mo_coeff = mp.mo_coeff
+    # mp._scf exists only on rank 0, so _ChemistsERIs._common_init_ cannot
+    # run on workers. kernel() needs only eris.mo_coeff and eris.ovov.
+    eris = mp2._ChemistsERIs(mol)
+    eris.mo_coeff = mp2._mo_without_core(mp, mo_coeff)
     nao = eris.mo_coeff.shape[0]
     assert(nvir <= nao)
     orbo = eris.mo_coeff[:,:nocc]
