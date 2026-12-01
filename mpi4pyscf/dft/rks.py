@@ -55,9 +55,14 @@ def get_veff(mf, mol=None, dm=None, dm_last=0, vhf_last=0, hermi=1):
         logger.debug(mf, 'nelec by numeric integration = %s', n)
         t0 = logger.timer(mf, 'vxc', *t0)
 
+    # Every rank must take the same full/incremental J/K branch, so the
+    # condition uses only rank-consistent state: direct_scf (in pack())
+    # and the broadcast vhf_last. mf._eri is not sent to workers (it can
+    # be set on rank 0 by scf.addons.convert_to_*), and MPI J/K never
+    # read it.
     if not ni.libxc.is_hybrid_xc(mf.xc):
         vk = None
-        if (mf._eri is None and mf.direct_scf and
+        if (mf.direct_scf and
             getattr(vhf_last, 'vj', None) is not None):
             ddm = numpy.asarray(dm) - numpy.asarray(dm_last)
             vj = mf.get_j(mol, ddm, hermi)
@@ -66,7 +71,7 @@ def get_veff(mf, mol=None, dm=None, dm_last=0, vhf_last=0, hermi=1):
             vj = mf.get_j(mol, dm, hermi)
         vxc += vj
     else:
-        if (mf._eri is None and mf.direct_scf and
+        if (mf.direct_scf and
             getattr(vhf_last, 'vk', None) is not None):
             ddm = numpy.asarray(dm) - numpy.asarray(dm_last)
             vj, vk = mf.get_jk(mol, ddm, hermi)
@@ -143,6 +148,7 @@ class RKS(rks.RKS, mpi_hf.RHF):
 
     def pack(self):
         return {'verbose': self.verbose,
+                'direct_scf': self.direct_scf,
                 'direct_scf_tol': self.direct_scf_tol,
                 'xc': self.xc,
                 'nlc': self.nlc,

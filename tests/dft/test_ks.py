@@ -40,6 +40,30 @@ def test_veff(get_mol):
     vxc0 = mf0.get_veff(mol1, dm)
     assert abs(vxc0-vxc).max() < 1e-9
 
+def test_veff_branch_consistency():
+    # All ranks must take the same full vs incremental J/K branch. Set on
+    # rank 0 only: direct_scf=False, or _eri (e.g. from scf.addons.convert_to_*).
+    # nao=92 gives several J/K jobs, so ranks taking different branches
+    # would give a wrong Veff.
+    mol = gto.M(atom='O 0 0 0; H 0 -.757 .587; H 0 .757 .587',
+                basis='aug-cc-pvtz')
+    eri = mol.intor('int2e', aosym='s8')
+    for mpi_cls, cls in [(mpi_dft.RKS, dft.RKS), (mpi_dft.UKS, dft.UKS)]:
+        dm1 = cls(mol).get_init_guess()
+        ddm = numpy.random.default_rng(2).random(dm1.shape) * 1e-3
+        dm2 = dm1 + ddm + ddm.swapaxes(-1, -2)
+        for xc in ('pbe', 'b3lyp'):  # J-only and J/K incremental branches
+            v2_ref = cls(mol, xc=xc).get_veff(mol, dm2)
+            for direct_scf, _eri in [(False, None), (True, eri)]:
+                mf = mpi_cls(mol)
+                mf.xc = xc
+                mf.direct_scf = direct_scf
+                mf._eri = _eri
+                v1 = mf.get_veff(mol, dm1)
+                v2 = mf.get_veff(mol, dm2, dm_last=dm1, vhf_last=v1)
+                assert abs(v2 - v2_ref).max() < 1e-7
+
+
 def test_mpi_uks(get_mol):
     mol = get_mol
     mf = mpi_dft.UKS(mol)
