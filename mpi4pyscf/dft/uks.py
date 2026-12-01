@@ -16,23 +16,23 @@ rank = mpi.rank
 
 
 @lib.with_doc(uks.get_veff.__doc__)
-@mpi.parallel_call(skip_args=[1, 2, 3, 4], skip_kwargs=['dm_last', 'vhf_last'])
 def get_veff(mf, mol=None, dm=None, dm_last=0, vhf_last=0, hermi=1):
+    if dm is None:
+        dm = mf.make_rdm1()
+    hybrid_coeffs = mpi_rks._veff_hybrid_coeffs(mf, dm, dm_last, vhf_last)
+    return _get_veff(mf, dm, dm_last, vhf_last, hermi, hybrid_coeffs)
+
+
+@mpi.parallel_call(skip_args=[1, 2, 3])
+def _get_veff(mf, dm, dm_last, vhf_last, hermi, hybrid_coeffs):
     t0 = (logger.process_clock(), logger.perf_counter())
     mf.unpack_(comm.bcast(mf.pack()))
     mol = mf.mol
     ni = mf._numint
-
-    # do_nlc() also covers xc with built-in VV10 (e.g. wb97m_v), which the
-    # MPI get_veff does not evaluate.
-    if mf.do_nlc():
-        raise NotImplementedError('NLC functional')
-    omega, alpha, hyb = ni.rsh_and_hybrid_coeff(mf.xc, spin=mol.spin)
+    hybrid, omega, alpha, hyb = hybrid_coeffs
 
     # Broadcast the large input arrays here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
-        if rank == 0 and dm is None:
-            dm = mf.make_rdm1()
         dm = mpi.bcast_tagged_array(dm)
 
     if any(comm.allgather(dm_last is mpi.Message.SkippedArg)):
@@ -62,7 +62,7 @@ def get_veff(mf, mol=None, dm=None, dm_last=0, vhf_last=0, hermi=1):
     # and the broadcast vhf_last. mf._eri is not sent to workers (it can
     # be set on rank 0 by scf.addons.convert_to_*), and MPI J/K never
     # read it.
-    if not ni.libxc.is_hybrid_xc(mf.xc):
+    if not hybrid:
         vk = None
         if (mf.direct_scf and
             getattr(vhf_last, 'vj', None) is not None):

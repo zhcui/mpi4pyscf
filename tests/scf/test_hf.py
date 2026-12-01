@@ -63,15 +63,30 @@ def test_init_guess_atom(get_mol):
         assert abs(mf.e_tot - eref) < 1e-8
 
 
-def test_jk_int_dm():
-    # _VHFOpt.set_dm reads the dm buffer as float64; an int dm must be cast
-    # first, or its dm_cond screens out every quartet (J = K = 0).
+@pytest.mark.parametrize('dtype', ['int64', numpy.dtype('double').newbyteorder('S')])
+def test_jk_dm_dtype(dtype):
+    # MPI and _VHFOpt.set_dm require native float64 for the same dm on all ranks.
     # nao=92 gives several basis groups.
     mol = gto.M(atom='O 0 0 0; H 0 -.757 .587; H 0 .757 .587',
                 basis='aug-cc-pvtz')
     dm = numpy.random.default_rng(1).integers(-2, 3, (mol.nao, mol.nao))
     dm = dm + dm.T
-    vj, vk = mpi_scf.RHF(mol).get_jk(mol, dm)
+    vj, vk = mpi_scf.RHF(mol).get_jk(mol, dm.astype(dtype))
     vj0, vk0 = scf.hf.get_jk(mol, dm.astype(float))
+    assert abs(vj - vj0).max() < 1e-9
+    assert abs(vk - vk0).max() < 1e-9
+
+
+def test_jk_rejection_leaves_pool_usable(get_mol):
+    mol = get_mol
+    dm = mol.RHF().get_init_guess()
+    mf = mpi_scf.RHF(mol)
+    for get_matrix in (mf.get_j, mf.get_k, mf.get_jk):
+        with pytest.raises(NotImplementedError, match='short-range Coulomb'):
+            get_matrix(mol, dm, omega=-.2)
+        with pytest.raises(NotImplementedError, match='complex density matrix'):
+            get_matrix(mol, dm.astype(complex))
+    vj, vk = mf.get_jk(mol, dm)
+    vj0, vk0 = scf.hf.get_jk(mol, dm)
     assert abs(vj - vj0).max() < 1e-9
     assert abs(vk - vk0).max() < 1e-9

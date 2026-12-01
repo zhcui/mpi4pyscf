@@ -20,21 +20,33 @@ BLKSIZE_MIN = getattr(__config__, 'scf_hf_BLKSIZE_MIN', 60)
 BLKSIZE_MAX = getattr(__config__, 'scf_hf_BLKSIZE_MAX', 800)
 
 
+def _check_jk_inputs(dm, omega):
+    # Worker exceptions abort the MPI pool, so callers check before dispatch.
+    if omega is not None and omega < 0:
+        # Short-range ERIs need their own VHFOpt.
+        raise NotImplementedError('short-range Coulomb (omega < 0)')
+    if numpy.iscomplexobj(dm):
+        raise NotImplementedError('complex density matrix')
+
+
+def _prepare_jk_dm(dm, omega):
+    _check_jk_inputs(dm, omega)
+    # The MPI buffer and VHFOpt.set_dm both expect native float64.
+    return dm.astype(numpy.double, order='C', copy=False)
+
+
 @lib.with_doc(hf.get_jk.__doc__)
-@mpi.parallel_call(skip_args=[1])
 def get_jk(mol_or_mf=None, dm=None, hermi=1, with_j=True, with_k=True, omega=None):
-    '''MPI version of scf.hf.get_jk function'''
-    #vj = get_j(mol_or_mf, dm, hermi)
-    #vk = get_k(mol_or_mf, dm, hermi)
+    dm = _prepare_jk_dm(dm, omega)
+    return _get_jk(mol_or_mf, dm, hermi, omega)
+
+
+@mpi.parallel_call(skip_args=[1])
+def _get_jk(mol_or_mf, dm, hermi, omega):
     if isinstance(mol_or_mf, gto.mole.Mole):
         mf = hf.SCF(mol_or_mf).view(SCF)
     else:
         mf = mol_or_mf
-
-    # mf.opt is built for the full Coulomb operator; short-range ERIs
-    # (omega < 0) need their own VHFOpt, as in pyscf.scf.hf.SCF.get_jk.
-    if omega is not None and omega < 0:
-        raise NotImplementedError('short-range Coulomb (omega < 0)')
 
     # dm may be too big for mpi4py library to serialize. Broadcast dm here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
@@ -56,17 +68,17 @@ def get_jk(mol_or_mf=None, dm=None, hermi=1, with_j=True, with_k=True, omega=Non
     return vj.reshape(dm.shape), vk.reshape(dm.shape)
 
 @lib.with_doc(hf.SCF.get_j.__doc__)
-@mpi.parallel_call(skip_args=[1])
 def get_j(mol_or_mf=None, dm=None, hermi=1, omega=None):
+    dm = _prepare_jk_dm(dm, omega)
+    return _get_j(mol_or_mf, dm, hermi, omega)
+
+
+@mpi.parallel_call(skip_args=[1])
+def _get_j(mol_or_mf, dm, hermi, omega):
     if isinstance(mol_or_mf, gto.mole.Mole):
         mf = hf.SCF(mol_or_mf).view(SCF)
     else:
         mf = mol_or_mf
-
-    # mf.opt is built for the full Coulomb operator; short-range ERIs
-    # (omega < 0) need their own VHFOpt, as in pyscf.scf.hf.SCF.get_jk.
-    if omega is not None and omega < 0:
-        raise NotImplementedError('short-range Coulomb (omega < 0)')
 
     # dm may be too big for mpi4py library to serialize. Broadcast dm here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
@@ -86,17 +98,17 @@ def get_j(mol_or_mf=None, dm=None, hermi=1, omega=None):
     return vj.reshape(dm.shape)
 
 @lib.with_doc(hf.SCF.get_k.__doc__)
-@mpi.parallel_call(skip_args=[1])
 def get_k(mol_or_mf=None, dm=None, hermi=1, omega=None):
+    dm = _prepare_jk_dm(dm, omega)
+    return _get_k(mol_or_mf, dm, hermi, omega)
+
+
+@mpi.parallel_call(skip_args=[1])
+def _get_k(mol_or_mf, dm, hermi, omega):
     if isinstance(mol_or_mf, gto.mole.Mole):
         mf = hf.SCF(mol_or_mf).view(SCF)
     else:
         mf = mol_or_mf
-
-    # mf.opt is built for the full Coulomb operator; short-range ERIs
-    # (omega < 0) need their own VHFOpt, as in pyscf.scf.hf.SCF.get_jk.
-    if omega is not None and omega < 0:
-        raise NotImplementedError('short-range Coulomb (omega < 0)')
 
     # dm may be too big for mpi4py library to serialize. Broadcast dm here.
     if any(comm.allgather(dm is mpi.Message.SkippedArg)):
@@ -127,12 +139,7 @@ def _eval_jk(mf, dm, hermi, gen_jobs):
 
     # Each job has multiple recipes.
     n_recipes = len(jobs[0][1:])
-    dm = numpy.asarray(dm)
-    if numpy.iscomplexobj(dm):
-        # Casting would silently drop the imaginary part.
-        raise NotImplementedError('complex density matrix')
-    # set_dm and the C kernels read float64, as in pyscf.scf._vhf.direct.
-    dm = numpy.asarray(dm, dtype=numpy.double).reshape(-1,nao,nao)
+    dm = dm.reshape(-1,nao,nao)
     n_dm = dm.shape[0]
     vk = numpy.zeros((n_recipes,n_dm,nao,nao))
 

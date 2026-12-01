@@ -82,12 +82,31 @@ def test_veff_user_omega(get_mol):
 def test_mpi_uks(get_mol):
     mol = get_mol
     mf = mpi_dft.UKS(mol)
-    # The reference energy is for B3LYP with VWN5, which PySCF >= 2.3 calls
-    # b3lyp5 ('b3lyp' now uses VWN-RPA).
+    # Use the same B3LYP/VWN5 definition in MPI and serial PySCF.
     mf.xc = 'b3lyp5'
     mf.direct_scf_tol = 1e-9
     mf.kernel()
     eref = mol.UKS(xc='b3lyp5').run().e_tot
-    assert abs(mf.e_tot - -76.38322442598239) < 1e-9
     assert abs(mf.e_tot - eref) < 1e-9
+
+
+def test_veff_rejection_leaves_pool_usable(get_mol):
+    mol = get_mol
+    for mpi_cls, cls in [(mpi_dft.RKS, dft.RKS), (mpi_dft.UKS, dft.UKS)]:
+        dm = cls(mol).get_init_guess()
+        mf = mpi_cls(mol, xc='wb97m_v')
+        with pytest.raises(NotImplementedError, match='NLC functional'):
+            mf.get_veff(dm=dm)
+        mf.xc = 'camb3lyp'
+        mf.omega = -.2
+        with pytest.raises(NotImplementedError, match='short-range Coulomb'):
+            mf.get_veff(dm=dm)
+        mf.omega = .25
+        with pytest.raises(NotImplementedError, match='complex density matrix'):
+            mf.get_veff(dm=dm.astype(complex))
+        vxc = mf.get_veff(dm=dm)
+        mf0 = cls(mol, xc=mf.xc)
+        mf0.omega = mf.omega
+        vxc0 = mf0.get_veff(dm=dm)
+        assert abs(vxc - vxc0).max() < 1e-9
 
