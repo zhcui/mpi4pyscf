@@ -41,7 +41,9 @@ def test_jk(get_mol):
 def test_mpi_uhf(get_mol):
     mol = get_mol
     mf = mpi_scf.UHF(mol)
-    mf.direct_scf_tol = 1e-9
+    # Converge well below the 1e-9 assertion; direct_scf_tol=1e-9 screening
+    # alone shifts this energy by ~2e-9.
+    mf.conv_tol = 1e-12
     mf.kernel()
     assert abs(mf.e_tot - -1.8562369268171945) < 1e-9
 

@@ -82,10 +82,12 @@ def test_veff_user_omega(get_mol):
 def test_mpi_uks(get_mol):
     mol = get_mol
     mf = mpi_dft.UKS(mol)
-    mf.xc = 'b3lyp'
+    # The reference energy is for B3LYP with VWN5, which PySCF >= 2.3 calls
+    # b3lyp5 ('b3lyp' now uses VWN-RPA).
+    mf.xc = 'b3lyp5'
     mf.direct_scf_tol = 1e-9
     mf.kernel()
-    eref = mol.UKS(xc='b3lyp').run().e_tot
+    eref = mol.UKS(xc='b3lyp5').run().e_tot
     assert abs(mf.e_tot - -76.38322442598239) < 1e-9
     assert abs(mf.e_tot - eref) < 1e-9
 
