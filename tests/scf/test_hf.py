@@ -62,3 +62,16 @@ def test_init_guess_atom(get_mol):
         eref = mf0.kernel()
         assert abs(mf.e_tot - eref) < 1e-8
 
+
+def test_jk_int_dm():
+    # _VHFOpt.set_dm reads the dm buffer as float64; an int dm must be cast
+    # first, or its dm_cond screens out every quartet (J = K = 0).
+    # nao=92 gives several basis groups.
+    mol = gto.M(atom='O 0 0 0; H 0 -.757 .587; H 0 .757 .587',
+                basis='aug-cc-pvtz')
+    dm = numpy.random.default_rng(1).integers(-2, 3, (mol.nao, mol.nao))
+    dm = dm + dm.T
+    vj, vk = mpi_scf.RHF(mol).get_jk(mol, dm)
+    vj0, vk0 = scf.hf.get_jk(mol, dm.astype(float))
+    assert abs(vj - vj0).max() < 1e-9
+    assert abs(vk - vk0).max() < 1e-9

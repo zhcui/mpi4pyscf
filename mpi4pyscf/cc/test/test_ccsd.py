@@ -93,3 +93,15 @@ mycc = cc.CCSD(mf, mo_coeff=mo).run()
 mycc1 = mpicc.ccsd.CCSD(mf, mo_coeff=mo).run()
 print(mycc.e_tot - mycc1.e_tot)
 assert abs(mycc.e_tot - mycc1.e_tot) < 1e-6
+
+# max_memory = 1 MB splits update_amps' vvvo pass into BLKMIN-sized blocks
+# read by a background prefetch (5.9e-4 Eh off before the prefetch fix).
+mol = gto.M(atom='C 0 0 0; H .6276 .6276 .6276; H -.6276 -.6276 .6276; H -.6276 .6276 -.6276; H .6276 -.6276 -.6276',
+            basis='cc-pvdz')
+mf = scf.RHF(mol).run()
+mycc = cc.CCSD(mf).run()
+mycc1 = mpicc.ccsd.CCSD(mf)
+mycc1.max_memory = 1
+mycc1.kernel()
+print(mycc.e_tot - mycc1.e_tot)
+assert abs(mycc.e_tot - mycc1.e_tot) < 1e-6
