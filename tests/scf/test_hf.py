@@ -45,3 +45,18 @@ def test_mpi_uhf(get_mol):
     mf.kernel()
     assert abs(mf.e_tot - -1.8562369268171945) < 1e-9
 
+def test_init_guess_atom(get_mol):
+    # The 'atom' guess has zero inter-atomic blocks (for UHF, only without the
+    # default spin-symmetry breaking). dm_cond must be rebuilt for every J/K
+    # call, or those quartets stay screened out for the whole SCF.
+    mol = get_mol
+    for mpi_cls, cls in [(mpi_scf.RHF, scf.RHF), (mpi_scf.UHF, scf.UHF)]:
+        mf = mpi_cls(mol)
+        mf0 = cls(mol)
+        mf.init_guess = mf0.init_guess = 'atom'
+        if cls is scf.UHF:
+            mf.init_guess_breaksym = mf0.init_guess_breaksym = False
+        mf.kernel()
+        eref = mf0.kernel()
+        assert abs(mf.e_tot - eref) < 1e-8
+

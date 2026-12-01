@@ -126,39 +126,42 @@ def _eval_jk(mf, dm, hermi, gen_jobs):
     # creates a subblock of dm_cond which is not compatible with
     # CVHFnrs8_prescreen.
     vhfopt.set_dm(dm, mol._atm, mol._bas, mol._env)
-    # Then skip the "set_dm" initialization in function jk.get_jk/direct_bindm.
-    vhfopt._dmcondname = None
 
     logger.timer_debug1(mf, 'get_jk initialization', *cpu0)
-    for job_id in mpi.work_stealing_partition(range(njobs)):
-        group_ids = jobs[job_id][0]
-        recipes = jobs[job_id][1:]
+    # Skip the "set_dm" initialization in function jk.get_jk/direct_bindm.
+    # set_dm returns early while _dmcondname is None, so _dmcondname must be
+    # restored after the loop; otherwise dm_cond stays frozen at the first dm
+    # this vhfopt sees and later J/K are screened with it.
+    with lib.temporary_env(vhfopt, _dmcondname=None):
+        for job_id in mpi.work_stealing_partition(range(njobs)):
+            group_ids = jobs[job_id][0]
+            recipes = jobs[job_id][1:]
 
-        shls_slice = lib.flatten([bas_groups[i] for i in group_ids])
-        loc = ao_loc[shls_slice].reshape(4,2)
+            shls_slice = lib.flatten([bas_groups[i] for i in group_ids])
+            loc = ao_loc[shls_slice].reshape(4,2)
 
-        dm_blks = []
-        for i_dm in range(n_dm):
-            for ir, recipe in enumerate(recipes):
-                for i, rec in enumerate(recipe):
-                    p0, p1 = loc[rec[0]]
-                    q0, q1 = loc[rec[1]]
-                    dm_blks.append(dm[i_dm,p0:p1,q0:q1])
-        scripts = ['ijkl,%s%s->%s%s' % tuple(['ijkl'[x] for x in rec])
-                   for recipe in recipes
-                       for rec in recipe] * n_dm
+            dm_blks = []
+            for i_dm in range(n_dm):
+                for ir, recipe in enumerate(recipes):
+                    for i, rec in enumerate(recipe):
+                        p0, p1 = loc[rec[0]]
+                        q0, q1 = loc[rec[1]]
+                        dm_blks.append(dm[i_dm,p0:p1,q0:q1])
+            scripts = ['ijkl,%s%s->%s%s' % tuple(['ijkl'[x] for x in rec])
+                       for recipe in recipes
+                           for rec in recipe] * n_dm
 
-        kparts = jk.get_jk(mol, dm_blks, scripts, shls_slice=shls_slice,
-                           vhfopt=vhfopt)
+            kparts = jk.get_jk(mol, dm_blks, scripts, shls_slice=shls_slice,
+                               vhfopt=vhfopt)
 
-        for i_dm in range(n_dm):
-            for ir, recipe in enumerate(recipes):
-                for i, rec in enumerate(recipe):
-                    p0, p1 = loc[rec[2]]
-                    q0, q1 = loc[rec[3]]
-                    vk[ir,i_dm,p0:p1,q0:q1] += kparts[i]
-                # Pop the results of one recipe
-                kparts = kparts[i+1:]
+            for i_dm in range(n_dm):
+                for ir, recipe in enumerate(recipes):
+                    for i, rec in enumerate(recipe):
+                        p0, p1 = loc[rec[2]]
+                        q0, q1 = loc[rec[3]]
+                        vk[ir,i_dm,p0:p1,q0:q1] += kparts[i]
+                    # Pop the results of one recipe
+                    kparts = kparts[i+1:]
 
     vk = mpi.reduce(vk)
     if rank == 0:
