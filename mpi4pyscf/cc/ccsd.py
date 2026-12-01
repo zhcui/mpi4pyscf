@@ -945,6 +945,10 @@ class CCSD(ccsd.CCSD):
         from mpi4pyscf.cc import ccsd_t
         return ccsd_t.kernel(self)
 
+    @property
+    def e_tot(self):
+        return (self.e_hf or self._scf.e_tot) + self.e_corr
+
 CC = RCCSD = CCSD
 
 @mpi.parallel_call
