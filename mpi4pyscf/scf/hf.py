@@ -112,7 +112,12 @@ def _eval_jk(mf, dm, hermi, gen_jobs):
 
     # Each job has multiple recipes.
     n_recipes = len(jobs[0][1:])
-    dm = numpy.asarray(dm).reshape(-1,nao,nao)
+    dm = numpy.asarray(dm)
+    if numpy.iscomplexobj(dm):
+        # Casting would silently drop the imaginary part.
+        raise NotImplementedError('complex density matrix')
+    # set_dm and the C kernels read float64, as in pyscf.scf._vhf.direct.
+    dm = numpy.asarray(dm, dtype=numpy.double).reshape(-1,nao,nao)
     n_dm = dm.shape[0]
     vk = numpy.zeros((n_recipes,n_dm,nao,nao))
 
