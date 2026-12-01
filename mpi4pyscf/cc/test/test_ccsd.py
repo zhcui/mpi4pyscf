@@ -81,3 +81,15 @@ mycc.kernel()
 mycc1 = mpicc.ccsd.CCSD(mf)
 mycc1.kernel()
 print(mycc.e_tot - mycc1.e_tot)
+assert abs(mycc.e_tot - mycc1.e_tot) < 1e-6
+
+# Non-HF reference: e_tot must use E_HF of the rotated determinant, not
+# mf.e_tot (they differ by ~7e-3 Eh for this HOMO/LUMO rotation).
+nocc = mol.nelectron // 2
+mo = mf.mo_coeff.copy()
+c, s = numpy.cos(.1), numpy.sin(.1)
+mo[:,[nocc-1,nocc]] = mo[:,[nocc-1,nocc]].dot([[c, s], [-s, c]])
+mycc = cc.CCSD(mf, mo_coeff=mo).run()
+mycc1 = mpicc.ccsd.CCSD(mf, mo_coeff=mo).run()
+print(mycc.e_tot - mycc1.e_tot)
+assert abs(mycc.e_tot - mycc1.e_tot) < 1e-6

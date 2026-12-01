@@ -895,6 +895,10 @@ class CCSD(ccsd.CCSD):
             self.check_sanity()
         self.dump_flags()
 
+        # As in PySCF >= 2.1 CCSDBase.ccsd: e_tot = e_hf + e_corr, with e_hf
+        # the HF energy of the determinant built from self.mo_coeff.
+        self.e_hf = self.get_e_hf()
+
         self.converged, self.e_corr, self.t1, self.t2 = \
                 kernel(self, eris, t1, t2, max_cycle=self.max_cycle,
                        tol=self.conv_tol, tolnormt=self.conv_tol_normt,
@@ -944,10 +948,6 @@ class CCSD(ccsd.CCSD):
     def ccsd_t(self):
         from mpi4pyscf.cc import ccsd_t
         return ccsd_t.kernel(self)
-
-    @property
-    def e_tot(self):
-        return (self.e_hf or self._scf.e_tot) + self.e_corr
 
 CC = RCCSD = CCSD
 
