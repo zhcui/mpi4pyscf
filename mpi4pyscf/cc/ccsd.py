@@ -159,19 +159,21 @@ def update_amps(mycc, t1, t2, eris):
                max_memory, nocc, nvir, blksize)
 
     buf = numpy.empty((blksize,nvir,nvir,nocc))
-    def load_vvvo(p0):
+    # The target buffer is an argument: a closure over `buf` would be looked
+    # up only after the background read, when the loop has already rebound it.
+    def load_vvvo(p0, out):
         p1 = min(nvir_seg, p0+blksize)
         if p0 < p1:
-            buf[:p1-p0] = eris.vvvo[p0:p1]
+            out[:p1-p0] = eris.vvvo[p0:p1]
     fswap.create_dataset('wVooV', (nvir_seg,nocc,nocc,nvir), 'f8')
     wVOov = []
 
     with lib.call_in_background(load_vvvo) as prefetch:
-        load_vvvo(0)
+        load_vvvo(0, buf)
         for p0, p1 in lib.prange(vloc0, vloc1, blksize):
             i0, i1 = p0 - vloc0, p1 - vloc0
             eris_vvvo, buf = buf[:p1-p0], numpy.empty_like(buf)
-            prefetch(i1)
+            prefetch(i1, buf)
 
             fvv_priv[p0:p1] += 2*numpy.einsum('ck,abck->ab', t1T, eris_vvvo)
             fvv_priv -= numpy.einsum('ck,cabk->ab', t1T[p0:p1], eris_vvvo)
@@ -1024,10 +1026,12 @@ def _make_eris_outcore(mycc, mo_coeff=None):
 
     buf = numpy.empty((blksize*nocc,nao_pair))
     buf_prefetch = numpy.empty_like(buf)
-    def prefetch(p0, p1, rowmax):
+    # Pass the target buffer explicitly; the loop swaps buf/buf_prefetch
+    # before the previous background load is joined.
+    def prefetch(p0, p1, rowmax, out):
         p0, p1 = p1, min(rowmax, p1+blksize)
         if p0 < p1:
-            fload(fswap['0'], p0*nocc, p1*nocc, buf_prefetch)
+            fload(fswap['0'], p0*nocc, p1*nocc, out)
 
     cput1 = logger.process_clock(), logger.perf_counter()
     outbuf = numpy.empty((blksize*nocc,nmo**2))
@@ -1036,7 +1040,7 @@ def _make_eris_outcore(mycc, mo_coeff=None):
         for p0, p1 in lib.prange(0, nocc, blksize):
             nrow = (p1 - p0) * nocc
             buf, buf_prefetch = buf_prefetch, buf
-            bprefetch(p0, p1, nocc)
+            bprefetch(p0, p1, nocc, buf_prefetch)
             dat = ao2mo._ao2mo.nr_e2(buf[:nrow], mo_coeff, (0,nmo,0,nmo),
                                      's4', 's1', out=outbuf, ao_loc=ao_loc)
             save_occ_frac(p0, p1, dat)
@@ -1048,7 +1052,7 @@ def _make_eris_outcore(mycc, mo_coeff=None):
             i0, i1 = p0 - vloc0, p1 - vloc0
             nrow = (p1 - p0) * nocc
             buf, buf_prefetch = buf_prefetch, buf
-            bprefetch(nocc+i0, nocc+i1, norb_max)
+            bprefetch(nocc+i0, nocc+i1, norb_max, buf_prefetch)
             dat = ao2mo._ao2mo.nr_e2(buf[:nrow], mo_coeff, (0,nmo,0,nmo),
                                      's4', 's1', out=outbuf, ao_loc=ao_loc)
             save_vir_frac(i0, i1, dat)
